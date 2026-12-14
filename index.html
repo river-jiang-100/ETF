@@ -179,13 +179,13 @@ body{font-family:var(--sans);background:var(--bg);color:var(--tx);min-height:100
 /* ══ ETF 名單（已全面更新為最新官方名稱與對應投信） ══ */
 const ETF_LIST = [
   { code:'0056',  name:'元大高股息',      issuer:'元大投信', color:'#2563eb',
-    price:50.15, nav:50.15, eq:4.29, eqDate:'2026/05/29',
+    price:50.15, nav:50.15, eq:4.96, eqDate:'2026/12/14',
     fetchUrl:'https://api.allorigins.win/get?url='+encodeURIComponent('https://www.yuantafunds.com/myfund/information/1084'),
     govUrl:'https://www.yuantafunds.com/myfund/information/1084',
     autoFetch: true
   },
   { code:'00900', name:'富邦特選高股息30', issuer:'富邦投信', color:'#d97706',
-    price:18.73, nav:18.60, eq:0.65, eqDate:'2026/05/15',
+    price:18.73, nav:18.60, eq:1.72, eqDate:'2026/12/14',
     govUrl:'https://websys.fsit.com.tw/FubonETF/Fund/Nav.aspx?stkId=00900',
     autoFetch: false
   },
@@ -195,27 +195,27 @@ const ETF_LIST = [
     autoFetch: false
   },
   { code:'00918', name:'大華優利高填息30', issuer:'大華銀投信', color:'#7c3aed',
-    price:29.14, nav:29.14, eq:0.63, eqDate:'2026/05/26',
+    price:29.14, nav:29.14, eq:1.88, eqDate:'2026/12/11',
     govUrl:'https://www.uobam.com.tw/fund/etf/88329556',
     autoFetch: false
   },
   { code:'00919', name:'群益台灣精選高息', issuer:'群益投信', color:'#0891b2',
-    price:28.58, nav:28.50, eq:0.46, eqDate:'2026/05/20',
+    price:28.58, nav:28.50, eq:1.70, eqDate:'2026/12/14',
     govUrl:'https://www.capitalfund.com.tw/etf/product/detail/195/trend',
     autoFetch: false
   },
   { code:'00907', name:'永豐優息存股',     issuer:'永豐投信', color:'#db2777',
-    price:15.07, nav:15.10, eq:0.32, eqDate:'2026/05/22',
+    price:15.07, nav:15.10, eq:0.91, eqDate:'2026/12/14',
     govUrl:'https://sitc.sinopac.com/newweb/sitcFundUnitTrend/page.do?stock_id=88&tab_on=2',
     autoFetch: false
   },
   { code:'00878', name:'國泰永續高股息',   issuer:'國泰投信', color:'#16a34a',
-    price:30.76, nav:30.86, eq:0.17, eqDate:'2026/05/29',
+    price:30.76, nav:30.86, eq:1.10, eqDate:'2026/12/11',
     govUrl:'https://www.cathaysite.com.tw/ETF/detail/ECN?tab=etf2',
     autoFetch: false
   },
   { code:'00930', name:'永豐ESG低碳高息',  issuer:'永豐投信', color:'#059669',
-    price:23.80, nav:23.91, eq:0.04, eqDate:'2026/05/22',
+    price:23.80, nav:23.91, eq:0.94, eqDate:'2026/12/14',
     govUrl:'https://sitc.sinopac.com/newweb/sitcFundUnitTrend/page.do?stock_id=B5&tab_on=2',
     autoFetch: false
   },
@@ -257,7 +257,8 @@ let data = [], favs = new Set(), curTab = 'all';
     data = ETF_LIST.map(e=>{
       const s=sv[e.code]||{};
       // 將儲存的自訂數據帶入，但始終保持最新的名稱與發行商定義
-      return{...e, eq:s.eq??e.eq, eqDate:s.eqDate||e.eqDate,
+      const useSaved = s.eqDate && s.eqDate >= e.eqDate;
+      return{...e, eq:useSaved?s.eq:e.eq, eqDate:useSaved?s.eqDate:e.eqDate,
         nav:s.nav??e.nav, price:s.price??e.price,
         fav:favs.has(e.code), status:'idle', errMsg:''};
     });
