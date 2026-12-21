@@ -23,31 +23,69 @@ th:nth-child(2){background:#eceff1;z-index:2}
 .price{font-size:19px;font-weight:700}
 .up{color:#d32f2f}.down{color:#2e7d32}
 .arrow{font-size:20px}
+.opbtn{padding:3px 8px;font-size:13px;border-radius:6px;margin-left:4px}
 .note{color:#666;font-size:13px;margin-top:10px;line-height:1.6}
 </style>
 </head>
 <body>
 <h1>股票分析（公開版）</h1>
 <div class="bar">
-  <button data-g="obs" class="on">觀察</button>
-  <button data-g="fin">金融</button>
-  <button data-g="intl">國際</button>
+  <span id="groups"></span>
+  <button id="addGroup">＋ 新增群組</button>
   <button id="refresh">↻ 更新最新股價</button>
   <input id="q" placeholder="輸入台股代號" inputmode="numeric">
   <button id="search">查詢</button>
   <span id="status">載入中…</span>
 </div>
+<div class="bar" id="customBar" style="display:none">
+  <input id="addCode" placeholder="輸入代號加入此群組" inputmode="numeric">
+  <button id="addStock">加入股票</button>
+  <button id="renameGroup">改名</button>
+  <button id="delGroup">刪除此群組</button>
+</div>
 <div class="wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
 <p class="note">股價右側紅▲＝股價高於5日均價、綠▼＝低於5日均價（無均價不顯示）。漲紅跌綠。點欄位標題可排序，預設股價低→高。<br>
-資料來源：鉅亨網 cnyes 即時報價（股價/漲跌/本日高低/開盤/昨收）；5日均價、1年高/低、本益比、殖利率經公開代理讀取 Yahoo Finance／證交所資料，讀不到時顯示「—」。本頁為公開版，不含個人庫存資料，僅供參考，非投資建議。</p>
+資料來源：鉅亨網 cnyes 即時報價（股價/漲跌/本日高低/開盤/昨收）；5日均價、1年高/低、本益比、殖利率經公開代理讀取 Yahoo Finance／證交所資料，讀不到時顯示「—」。自訂群組保存在你自己的瀏覽器（localStorage），不上傳伺服器，換裝置不會同步。本頁為公開版，不含個人庫存資料，僅供參考，非投資建議。</p>
 <script>
 const GROUPS={
 obs:[["9906","欣巴巴"],["3037","欣興"],["2454","聯發科"],["2330","台積電"],["2317","鴻海"],["2382","廣達"],["3231","緯創"],["2308","台達電"],["3711","日月光投控"],["2303","聯電"],["2603","長榮"],["2609","陽明"],["2615","萬海"],["2002","中鋼"],["1301","台塑"],["1303","南亞"],["2412","中華電"],["3045","台灣大"],["4904","遠傳"],["3008","大立光"],["2379","瑞昱"],["3034","聯詠"],["2377","微星"],["2357","華碩"],["2395","研華"],["6669","緯穎"],["3661","世芯-KY"],["3443","創意"],["0050","元大台灣50"],["006208","富邦台50"]],
 fin:[["2897","王道銀行"],["5863","瑞興銀"],["2836","高雄銀"],["2845","遠東銀"],["6015","宏遠證"],["6026","福邦證"],["2849","安泰銀"],["2889","國票金"],["2820","華票"],["2812","台中銀"],["2834","臺企銀"],["6016","康和證"],["2838","聯邦銀"],["2801","彰銀"],["5880","合庫金"],["6005","群益證"],["5864","致和證"],["2883","凱基金"],["2887","台新新光金"],["2890","永豐金"],["2892","第一金"],["2855","統一證"],["2884","玉山金"],["0055","元大MSCI金融"],["2880","華南金"],["5876","上海商銀"],["2886","兆豐金"],["2885","元大金"],["2891","中信金"],["2882","國泰金"],["2881","富邦金"],["2850","新產"]],
 intl:[["^DJI","道瓊指數","GI:DJI:INDEX"],["^GSPC","S&P 500","GI:INX:INDEX"],["^IXIC","那斯達克","GI:IXIC:INDEX"],["^SOX","費城半導體","GI:SOX:INDEX"],["^N225","日經225","GI:NKY:INDEX"],["^KS11","南韓綜合","GI:KOSPI:INDEX"]]
 };
-const COLS=[["code","代號"],["name","名稱"],["price","股價"],["chg","漲跌"],["pct","漲跌幅%"],["low","本日最低"],["high","本日最高"],["open","開盤"],["prev","昨收"],["ma5","5日均價"],["yhi","1年高"],["ylo","1年低"],["pe","本益比"],["dy","殖利率%"]];
+const COLS0=[["code","代號"],["name","名稱"],["price","股價"],["chg","漲跌"],["pct","漲跌幅%"],["low","本日最低"],["high","本日最高"],["open","開盤"],["prev","昨收"],["ma5","5日均價"],["yhi","1年高"],["ylo","1年低"],["pe","本益比"],["dy","殖利率%"]];
 let cur="obs",rows=[],sortKey="price",sortDir=1;
+const LSKEY="stockCustomGroupsV1";
+let customGroups=loadCustom();
+function loadCustom(){
+  try{
+    const raw=localStorage.getItem(LSKEY);if(!raw)return[];
+    const arr=JSON.parse(raw);if(!Array.isArray(arr))return[];
+    return arr.filter(g=>g&&typeof g.id==="string"&&typeof g.name==="string"&&Array.isArray(g.items))
+      .map(g=>({id:g.id,name:g.name.slice(0,30),
+        items:g.items.filter(x=>Array.isArray(x)&&x[0]).map(x=>[String(x[0]).toUpperCase(),String(x[1]||x[0]),x[2]?String(x[2]):undefined])}));
+  }catch(e){return[];}
+}
+function saveCustom(){
+  try{localStorage.setItem(LSKEY,JSON.stringify(customGroups));return true;}
+  catch(e){$("#status").textContent="此瀏覽器無法保存群組（localStorage 不可用），群組只在本次開啟有效";return false;}
+}
+function esc(t){return String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function isCustom(){return customGroups.some(g=>g.id===cur);}
+function curGroup(){return customGroups.find(g=>g.id===cur);}
+function groupList(g){
+  if(GROUPS[g])return GROUPS[g];
+  const cg=customGroups.find(x=>x.id===g);return cg?cg.items:[];
+}
+function renderGroupButtons(){
+  const el=$("#groups");el.innerHTML="";
+  [["obs","觀察"],["fin","金融"],["intl","國際"]]
+    .concat(customGroups.map(g=>[g.id,g.name]))
+    .forEach(([id,name])=>{
+      const b=document.createElement("button");b.textContent=name;b.dataset.g=id;
+      if(id===cur)b.classList.add("on");
+      b.onclick=()=>load(id,groupList(id));el.appendChild(b);});
+  $("#customBar").style.display=isCustom()?"flex":"none";
+}
 const $=s=>document.querySelector(s);
 function fmt(v){if(v==null||isNaN(v))return"—";return Math.abs(v)>1000?Math.round(v).toLocaleString("en-US"):Number(v).toFixed(2);}
 function cls(v){return v>0?"up":v<0?"down":"";}
@@ -99,7 +137,7 @@ async function fetchFundamentals(list){
 }
 function render(){
   const thead=$("#tbl thead"),tbody=$("#tbl tbody");
-  thead.innerHTML="<tr>"+COLS.map(c=>'<th data-k="'+c[0]+'">'+c[1]+(sortKey===c[0]?(sortDir>0?" ↑":" ↓"):"")+"</th>").join("")+"</tr>";
+  thead.innerHTML="<tr>"+COLS0.map(c=>'<th data-k="'+c[0]+'">'+c[1]+(sortKey===c[0]?(sortDir>0?" ↑":" ↓"):"")+"</th>").join("")+"<th>操作</th></tr>";
   thead.querySelectorAll("th").forEach(th=>th.onclick=()=>{
     const k=th.dataset.k;
     if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=1;}
@@ -119,14 +157,18 @@ function render(){
     "<td>"+fmt(r.low)+"</td><td>"+fmt(r.high)+"</td><td>"+fmt(r.open)+"</td><td>"+fmt(r.prev)+"</td>"+
     "<td>"+fmt(r.ma5)+"</td><td>"+fmt(r.yhi)+"</td><td>"+fmt(r.ylo)+"</td>"+
     "<td>"+(r.pe==null||isNaN(r.pe)?"—":r.pe.toFixed(2))+"</td>"+
-    "<td>"+(r.dy==null||isNaN(r.dy)?"—":r.dy.toFixed(2))+"</td></tr>";
+    "<td>"+(r.dy==null||isNaN(r.dy)?"—":r.dy.toFixed(2))+"</td>"+
+    '<td><button class="opbtn" data-add="'+esc(r.code)+'" data-name="'+esc(r.name)+'" data-sym="'+esc(r.sym||"")+'">加入群組</button>'+
+    (isCustom()?'<button class="opbtn" data-del="'+esc(r.code)+'">移除</button>':"")+"</td></tr>";
   }).join("");
+  tbody.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>addToGroupPrompt(b.dataset.add,b.dataset.name,b.dataset.sym||undefined));
+  tbody.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>removeFromGroup(b.dataset.del));
 }
 async function load(group,list){
-  cur=group;
-  document.querySelectorAll("[data-g]").forEach(b=>b.classList.toggle("on",b.dataset.g===group));
+  cur=group;renderGroupButtons();
   rows=list.map(x=>({code:x[0],name:x[1],sym:x[2]}));
   sortKey="price";sortDir=1;render();
+  if(!rows.length){$("#status").textContent=isCustom()?"此群組尚無股票，請在上方輸入代號加入":"無資料";return;}
   $("#status").textContent="更新股價中…";
   try{
     await fetchQuotes(rows);render();
@@ -140,8 +182,71 @@ async function load(group,list){
   render();
   $("#status").textContent="更新完成 "+new Date().toLocaleTimeString("zh-TW",{hour12:false});
 }
-document.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>load(b.dataset.g,GROUPS[b.dataset.g]));
-$("#refresh").onclick=()=>load(cur,rows.map(r=>[r.code,r.name,r.sym]));
+$("#refresh").onclick=()=>load(cur,groupList(cur).length?groupList(cur):rows.map(r=>[r.code,r.name,r.sym]));
+function createGroup(name){
+  name=(name||"").trim().slice(0,30);if(!name)return null;
+  if(customGroups.some(g=>g.name===name)){alert("已有同名群組");return null;}
+  const g={id:"cg"+Date.now().toString(36),name:name,items:[]};
+  customGroups.push(g);saveCustom();return g;
+}
+$("#addGroup").onclick=()=>{
+  const name=prompt("輸入新群組名稱（例如：我的自選）");if(name==null)return;
+  const g=createGroup(name);if(g)load(g.id,[]);
+};
+$("#renameGroup").onclick=()=>{
+  const g=curGroup();if(!g)return;
+  const name=prompt("群組新名稱",g.name);if(name==null)return;
+  const n=name.trim().slice(0,30);if(!n)return;
+  if(customGroups.some(x=>x.id!==g.id&&x.name===n)){alert("已有同名群組");return;}
+  g.name=n;saveCustom();renderGroupButtons();
+};
+$("#delGroup").onclick=()=>{
+  const g=curGroup();if(!g)return;
+  if(!confirm("確定刪除群組「"+g.name+"」？（內建觀察/金融/國際不可刪）"))return;
+  customGroups=customGroups.filter(x=>x.id!==g.id);saveCustom();
+  load("obs",GROUPS.obs);
+};
+async function addCodeToGroup(g,code,name,sym){
+  code=code.trim().toUpperCase();
+  if(!/^[0-9A-Za-z^]{4,8}$/.test(code)){$("#status").textContent="請輸入正確代號";return false;}
+  if(g.items.some(x=>x[0]===code)){$("#status").textContent=code+" 已在「"+g.name+"」";return false;}
+  let nm=name&&name!=="查詢中"?name:null;
+  if(!nm){ // 查名稱，查不到用代號
+    try{const probe={code:code,name:code};await fetchQuotes([probe]);
+      if(probe.name&&probe.name!==code)nm=probe.name;}catch(e){}
+  }
+  g.items.push(sym?[code,nm||code,sym]:[code,nm||code]);saveCustom();
+  $("#status").textContent=code+" "+(nm||code)+" 已加入「"+g.name+"」";
+  return true;
+}
+$("#addStock").onclick=async()=>{
+  const g=curGroup();if(!g)return;
+  if(await addCodeToGroup(g,$("#addCode").value,null)){$("#addCode").value="";load(g.id,g.items);}
+};
+$("#addCode").addEventListener("keydown",e=>{if(e.key==="Enter")$("#addStock").click();});
+async function addToGroupPrompt(code,name,sym){
+  if(!customGroups.length){
+    if(!confirm("尚無自訂群組，要先新增一個群組嗎？"))return;
+    const gname=prompt("輸入新群組名稱（例如：我的自選）");if(gname==null)return;
+    const g=createGroup(gname);if(!g)return;
+    if(await addCodeToGroup(g,code,name,sym))load(g.id,g.items);
+    return;
+  }
+  let target=customGroups[0];
+  if(customGroups.length>1){
+    const list=customGroups.map((g,i)=>(i+1)+". "+g.name).join("\n");
+    const sel=prompt("把 "+code+" "+name+" 加入哪個群組？輸入編號：\n"+list,"1");
+    if(sel==null)return;
+    target=customGroups[parseInt(sel,10)-1];
+    if(!target){alert("編號不正確");return;}
+  }
+  if(await addCodeToGroup(target,code,name,sym)&&cur===target.id)load(target.id,target.items);
+  else renderGroupButtons();
+}
+function removeFromGroup(code){
+  const g=curGroup();if(!g)return;
+  g.items=g.items.filter(x=>x[0]!==code);saveCustom();load(g.id,g.items);
+}
 function doSearch(){
   const code=$("#q").value.trim();
   if(!/^[0-9A-Za-z]{4,6}$/.test(code)){$("#status").textContent="請輸入正確代號";return;}
