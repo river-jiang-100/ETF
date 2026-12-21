@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>股票分析（公開版）</title>
+<style>
+body{font-family:"Microsoft JhengHei","PingFang TC",sans-serif;margin:12px;color:#222;background:#fafafa}
+h1{font-size:20px;margin:4px 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+button{padding:7px 14px;border:1px solid #888;border-radius:8px;background:#fff;cursor:pointer;font-size:15px}
+button.on{background:#1565c0;color:#fff;border-color:#1565c0}
+input{padding:7px;font-size:15px;width:150px;border:1px solid #888;border-radius:8px}
+#status{color:#555;font-size:13px}
+.wrap{overflow-x:auto;background:#fff;border:1px solid #ddd;border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+th,td{padding:6px 8px;text-align:right;border-bottom:1px solid #eee}
+th{background:#eceff1;cursor:pointer;user-select:none;position:sticky;top:0}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#fff;z-index:1}
+th:first-child{background:#eceff1;z-index:2}
+td:nth-child(2),th:nth-child(2){text-align:left;position:sticky;left:64px;background:#fff;z-index:1}
+th:nth-child(2){background:#eceff1;z-index:2}
+.price{font-size:19px;font-weight:700}
+.up{color:#d32f2f}.down{color:#2e7d32}
+.arrow{font-size:20px}
+.note{color:#666;font-size:13px;margin-top:10px;line-height:1.6}
+</style>
+</head>
+<body>
+<h1>股票分析（公開版）</h1>
+<div class="bar">
+  <button data-g="obs" class="on">觀察</button>
+  <button data-g="fin">金融</button>
+  <button data-g="intl">國際</button>
+  <button id="refresh">↻ 更新最新股價</button>
+  <input id="q" placeholder="輸入台股代號" inputmode="numeric">
+  <button id="search">查詢</button>
+  <span id="status">載入中…</span>
+</div>
+<div class="wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+<p class="note">股價右側紅▲＝股價高於5日均價、綠▼＝低於5日均價（無均價不顯示）。漲紅跌綠。點欄位標題可排序，預設股價低→高。<br>
+資料來源：鉅亨網 cnyes 即時報價（股價/漲跌/本日高低/開盤/昨收）；5日均價、1年高/低、本益比、殖利率經公開代理讀取 Yahoo Finance／證交所資料，讀不到時顯示「—」。本頁為公開版，不含個人庫存資料，僅供參考，非投資建議。</p>
+<script>
+const GROUPS={
+obs:[["9906","欣巴巴"],["3037","欣興"],["2454","聯發科"],["2330","台積電"],["2317","鴻海"],["2382","廣達"],["3231","緯創"],["2308","台達電"],["3711","日月光投控"],["2303","聯電"],["2603","長榮"],["2609","陽明"],["2615","萬海"],["2002","中鋼"],["1301","台塑"],["1303","南亞"],["2412","中華電"],["3045","台灣大"],["4904","遠傳"],["3008","大立光"],["2379","瑞昱"],["3034","聯詠"],["2377","微星"],["2357","華碩"],["2395","研華"],["6669","緯穎"],["3661","世芯-KY"],["3443","創意"],["0050","元大台灣50"],["006208","富邦台50"]],
+fin:[["2897","王道銀行"],["5863","瑞興銀"],["2836","高雄銀"],["2845","遠東銀"],["6015","宏遠證"],["6026","福邦證"],["2849","安泰銀"],["2889","國票金"],["2820","華票"],["2812","台中銀"],["2834","臺企銀"],["6016","康和證"],["2838","聯邦銀"],["2801","彰銀"],["5880","合庫金"],["6005","群益證"],["5864","致和證"],["2883","凱基金"],["2887","台新新光金"],["2890","永豐金"],["2892","第一金"],["2855","統一證"],["2884","玉山金"],["0055","元大MSCI金融"],["2880","華南金"],["5876","上海商銀"],["2886","兆豐金"],["2885","元大金"],["2891","中信金"],["2882","國泰金"],["2881","富邦金"],["2850","新產"]],
+intl:[["^DJI","道瓊指數","GI:DJI:INDEX"],["^GSPC","S&P 500","GI:INX:INDEX"],["^IXIC","那斯達克","GI:IXIC:INDEX"],["^SOX","費城半導體","GI:SOX:INDEX"],["^N225","日經225","GI:NKY:INDEX"],["^KS11","南韓綜合","GI:KOSPI:INDEX"]]
+};
+const COLS=[["code","代號"],["name","名稱"],["price","股價"],["chg","漲跌"],["pct","漲跌幅%"],["low","本日最低"],["high","本日最高"],["open","開盤"],["prev","昨收"],["ma5","5日均價"],["yhi","1年高"],["ylo","1年低"],["pe","本益比"],["dy","殖利率%"]];
+let cur="obs",rows=[],sortKey="price",sortDir=1;
+const $=s=>document.querySelector(s);
+function fmt(v){if(v==null||isNaN(v))return"—";return Math.abs(v)>1000?Math.round(v).toLocaleString("en-US"):Number(v).toFixed(2);}
+function cls(v){return v>0?"up":v<0?"down":"";}
+function symOf(r){return r.sym||("TWS:"+r.code+":STOCK");}
+async function fetchQuotes(list){
+  const syms=list.map(r=>symOf(r)).join(",");
+  const res=await fetch("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/"+syms);
+  if(!res.ok)throw new Error("報價來源 HTTP "+res.status);
+  const j=await res.json();const map={};
+  (j.data||[]).forEach(d=>{map[d["0"]]=d;});
+  list.forEach(r=>{const d=map[symOf(r)];if(!d)return;
+    r.name=d["200009"]||r.name;r.price=d["6"];r.chg=d["11"];r.pct=d["56"];
+    r.high=d["12"];r.low=d["13"];r.open=d["19"];r.prev=d["21"];});
+}
+const PROXIES=[u=>"https://api.allorigins.win/raw?url="+encodeURIComponent(u),
+               u=>"https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(u)];
+async function fetchViaProxy(url){
+  for(const p of PROXIES){
+    try{const c=new AbortController();const t=setTimeout(()=>c.abort(),8000);
+      const r=await fetch(p(url),{signal:c.signal});clearTimeout(t);
+      if(r.ok)return await r.json();}catch(e){}
+  }
+  return null;
+}
+async function fetchHistory(r){
+  if(cur==="intl")return;
+  const yahoo="https://query2.finance.yahoo.com/v8/finance/chart/"+r.code+".TW?range=1y&interval=1d";
+  let j=await fetchViaProxy(yahoo);
+  let res=j&&j.chart&&j.chart.result&&j.chart.result[0];
+  if(!res){ // 上櫃改 .TWO
+    j=await fetchViaProxy(yahoo.replace(".TW?",".TWO?"));
+    res=j&&j.chart&&j.chart.result&&j.chart.result[0];
+  }
+  if(!res)return;
+  const q=res.indicators.quote[0];
+  const closes=q.close.filter(v=>v!=null);
+  const highs=q.high.filter(v=>v!=null),lows=q.low.filter(v=>v!=null);
+  if(closes.length>=5)r.ma5=closes.slice(-5).reduce((a,b)=>a+b,0)/5;
+  if(highs.length)r.yhi=Math.max.apply(null,highs);
+  if(lows.length)r.ylo=Math.min.apply(null,lows);
+}
+async function fetchFundamentals(list){
+  if(cur==="intl")return;
+  const j=await fetchViaProxy("https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL");
+  if(!Array.isArray(j))return;
+  const map={};j.forEach(d=>{map[d.Code]=d;});
+  list.forEach(r=>{const d=map[r.code];if(!d)return;
+    r.pe=parseFloat(d.PEratio);r.dy=parseFloat(d.DividendYield);});
+}
+function render(){
+  const thead=$("#tbl thead"),tbody=$("#tbl tbody");
+  thead.innerHTML="<tr>"+COLS.map(c=>'<th data-k="'+c[0]+'">'+c[1]+(sortKey===c[0]?(sortDir>0?" ↑":" ↓"):"")+"</th>").join("")+"</tr>";
+  thead.querySelectorAll("th").forEach(th=>th.onclick=()=>{
+    const k=th.dataset.k;
+    if(sortKey===k)sortDir*=-1;else{sortKey=k;sortDir=1;}
+    render();});
+  const sorted=rows.slice().sort((a,b)=>{
+    let x=a[sortKey],y=b[sortKey];
+    if(typeof x==="string"||typeof y==="string")return String(x||"").localeCompare(String(y||""))*sortDir;
+    if(x==null)return 1;if(y==null)return -1;return (x-y)*sortDir;});
+  tbody.innerHTML=sorted.map(r=>{
+    let arrow="";
+    if(r.price!=null&&r.ma5!=null&&r.price!==r.ma5)
+      arrow=r.price>r.ma5?'<span class="arrow up">▲</span>':'<span class="arrow down">▼</span>';
+    return "<tr><td>"+r.code+"</td><td>"+r.name+"</td>"+
+    '<td class="price '+cls(r.chg)+'">'+fmt(r.price)+arrow+"</td>"+
+    '<td class="'+cls(r.chg)+'">'+(r.chg==null?"—":(r.chg>0?"+":"")+fmt(r.chg))+"</td>"+
+    '<td class="'+cls(r.pct)+'">'+(r.pct==null?"—":(r.pct>0?"+":"")+Number(r.pct).toFixed(2))+"</td>"+
+    "<td>"+fmt(r.low)+"</td><td>"+fmt(r.high)+"</td><td>"+fmt(r.open)+"</td><td>"+fmt(r.prev)+"</td>"+
+    "<td>"+fmt(r.ma5)+"</td><td>"+fmt(r.yhi)+"</td><td>"+fmt(r.ylo)+"</td>"+
+    "<td>"+(r.pe==null||isNaN(r.pe)?"—":r.pe.toFixed(2))+"</td>"+
+    "<td>"+(r.dy==null||isNaN(r.dy)?"—":r.dy.toFixed(2))+"</td></tr>";
+  }).join("");
+}
+async function load(group,list){
+  cur=group;
+  document.querySelectorAll("[data-g]").forEach(b=>b.classList.toggle("on",b.dataset.g===group));
+  rows=list.map(x=>({code:x[0],name:x[1],sym:x[2]}));
+  sortKey="price";sortDir=1;render();
+  $("#status").textContent="更新股價中…";
+  try{
+    await fetchQuotes(rows);render();
+    $("#status").textContent="股價更新 "+new Date().toLocaleTimeString("zh-TW",{hour12:false})+"，歷史/基本面載入中…";
+  }catch(e){
+    $("#status").textContent="股價讀取失敗："+e.message+"（請稍後按更新）";return;
+  }
+  await Promise.all([fetchFundamentals(rows),
+    (async()=>{let i=0;const workers=Array.from({length:5},async()=>{
+      while(i<rows.length){await fetchHistory(rows[i++]);render();}});await Promise.all(workers);})()]);
+  render();
+  $("#status").textContent="更新完成 "+new Date().toLocaleTimeString("zh-TW",{hour12:false});
+}
+document.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>load(b.dataset.g,GROUPS[b.dataset.g]));
+$("#refresh").onclick=()=>load(cur,rows.map(r=>[r.code,r.name,r.sym]));
+function doSearch(){
+  const code=$("#q").value.trim();
+  if(!/^[0-9A-Za-z]{4,6}$/.test(code)){$("#status").textContent="請輸入正確代號";return;}
+  load("search",[[code.toUpperCase(),"查詢中"]]);
+}
+$("#search").onclick=doSearch;
+$("#q").addEventListener("keydown",e=>{if(e.key==="Enter")doSearch();});
+load("obs",GROUPS.obs);
+</script>
+</body>
+</html>
