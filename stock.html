@@ -56,7 +56,7 @@ td:nth-child(15),th:nth-child(15){width:84px;min-width:84px;max-width:84px}
 </div>
 <div class="wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
 <p class="note">股價右側紅▲＝股價高於5日均價、綠▼＝低於5日均價（無均價不顯示）。漲紅跌綠。點欄位標題可排序，預設股價低→高。<br>
-資料來源：鉅亨網 cnyes 即時報價（股價/漲跌/本日高低/開盤/昨收）；5日均價、1年高/低、本益比、殖利率經公開代理讀取 Yahoo Finance／證交所資料，讀不到時顯示「—」。自訂群組、刪除記錄與自行加入的股票保存在你自己的瀏覽器（localStorage），不上傳伺服器，換裝置不會同步。任一分組（含內建庫存/觀察/金融/國際）都可輸入代號按「加入群組」加入目前分組，重新整理後仍在。「操作」欄「刪除」可把股票從目前分組移除（內建原有股票誤刪可按上方「復原刪除」回復；自行加入的股票刪除即移除該加入記錄）。本頁為公開版，庫存分組僅列代號/名稱與公開行情，不含張數、成本或損益，僅供參考，非投資建議。</p>
+資料來源：鉅亨網 cnyes 即時報價（股價/漲跌/本日高低/開盤/昨收）；5日均價、1年高/低、本益比、殖利率經公開代理讀取 Yahoo Finance／證交所資料，讀不到時顯示「—」。自訂群組、刪除記錄與自行加入的股票存在伺服器（Vercel），所有裝置同步看到；伺服器連不上時暫存自己瀏覽器，下次開啟自動合併上傳。任一分組（含內建庫存/觀察/金融/國際）都可輸入代號按「加入群組」加入目前分組，重新整理後仍在。「操作」欄「刪除」可把股票從目前分組移除（內建原有股票誤刪可按上方「復原刪除」回復；自行加入的股票刪除即移除該加入記錄）。本頁為公開版，庫存分組僅列代號/名稱與公開行情，不含張數、成本或損益，僅供參考，非投資建議。</p>
 <script>
 const GROUPS={
 hold:[["2330","台積電"],["2327","國巨*"],["0050","元大台灣50"],["2308","台達電"],["00919","群益台灣精選高息"],["00406A","主動中信台灣收益"],["00405A","主動富邦台灣龍耀"],["00404A","主動聯博動能50"],["0056","元大高股息"],["009828","中信台日韓PCB"],["1314","中石化"],["00712","復華富時不動產"],["00685L","群益臺灣加權正2"],["2511","太子"],["009829","大華韓國KOSPI50"],["009817","國泰日本不動產"],["00981B","第一金優選非投債"],["2515","中工"],["1611","中電"],["00984D","主動聯博全球非投"],["009826","貝萊德世界股票"],["00981D","主動中信非投等債"],["009801","中信美國創新科技"],["00902","中信電池及儲能"],["1219","福壽"],["00951","台新日本半導體"],["5863","瑞興銀"],["2836","高雄銀"],["2845","遠東銀"],["6026","福邦證"],["2889","國票金"],["00937B","群益ESG投等債20+"],["6016","康和證"],["2812","台中銀"],["2834","臺企銀"],["00984B","大華優利美A債15"],["00907","永豐優息存股"],["00900","富邦特選高股息30"],["3512","皇龍"],["2002","中鋼"],["2838","聯邦銀"],["5519","隆大"],["5864","致和證"],["00905","FT臺灣Smart"],["00930","永豐ESG低碳高息"],["00896","中信綠能及電動車"],["2610","華航"],["00857B","永豐20年美公債"],["2801","彰銀"],["00888","永豐台灣ESG"],["5880","合庫金"],["00878","國泰永續高股息"],["2539","櫻花建"],["00918","大華優利高填息30"],["00904","台新臺灣半導體30"],["2884","玉山金"],["00935","野村臺灣新科技50"],["6642","富致"],["2897","王道銀行"],["2887","台新新光金"]],
@@ -105,6 +105,48 @@ function loadCustom(){
 function saveCustom(){
   try{localStorage.setItem(LSKEY,JSON.stringify(customGroups));return true;}
   catch(e){$("#status").textContent="此瀏覽器無法保存群組（localStorage 不可用），群組只在本次開啟有效";return false;}
+}
+const SYNC_API="https://stock-sync-lac.vercel.app/api/stocks";
+let syncOk=false;
+async function syncOp(op){
+  try{
+    const r=await fetch(SYNC_API,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(op)});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    syncOk=true;return true;
+  }catch(e){
+    syncOk=false;
+    $("#status").textContent="同步伺服器失敗，變更只存在此裝置（未同步），下次開啟會自動合併";
+    return false;
+  }
+}
+function localState(){return{added:added,hidden:hidden,customGroups:customGroups};}
+function applyState(st){
+  if(!st||typeof st!=="object")return;
+  added=st.added&&typeof st.added==="object"?st.added:{};
+  hidden=st.hidden&&typeof st.hidden==="object"?st.hidden:{};
+  customGroups=Array.isArray(st.customGroups)?st.customGroups:[];
+  saveAdded();saveHidden();saveCustom();
+}
+async function initSync(){
+  try{
+    const r=await fetch(SYNC_API);
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    let st=await r.json();
+    const hasLocal=Object.keys(added).length||Object.keys(hidden).length||customGroups.length;
+    if(hasLocal){
+      const r2=await fetch(SYNC_API,{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({op:"merge",state:localState()})});
+      if(r2.ok)st=await r2.json();
+    }
+    applyState(st);syncOk=true;
+    if(cur!=="search"){
+      if(!isBuiltin(cur)&&!isCustom())cur="hold";
+      load(cur,groupList(cur));
+    }else renderGroupButtons();
+  }catch(e){
+    syncOk=false;
+    $("#status").textContent="同步伺服器連不上，目前顯示此裝置的記錄（未同步）";
+  }
 }
 function esc(t){return String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function isCustom(){return customGroups.some(g=>g.id===cur);}
@@ -233,7 +275,7 @@ function createGroup(name){
   name=(name||"").trim().slice(0,30);if(!name)return null;
   if(customGroups.some(g=>g.name===name)){alert("已有同名群組");return null;}
   const g={id:"cg"+Date.now().toString(36),name:name,items:[]};
-  customGroups.push(g);saveCustom();return g;
+  customGroups.push(g);saveCustom();syncOp({op:"customUpsert",customGroup:g});return g;
 }
 $("#addGroup").onclick=()=>{
   const name=prompt("輸入新群組名稱（例如：我的自選）");if(name==null)return;
@@ -244,12 +286,12 @@ $("#renameGroup").onclick=()=>{
   const name=prompt("群組新名稱",g.name);if(name==null)return;
   const n=name.trim().slice(0,30);if(!n)return;
   if(customGroups.some(x=>x.id!==g.id&&x.name===n)){alert("已有同名群組");return;}
-  g.name=n;saveCustom();renderGroupButtons();
+  g.name=n;saveCustom();syncOp({op:"customUpsert",customGroup:g});renderGroupButtons();
 };
 $("#delGroup").onclick=()=>{
   const g=curGroup();if(!g)return;
   if(!confirm("確定刪除群組「"+g.name+"」？（內建庫存/觀察/金融/國際不可刪）"))return;
-  customGroups=customGroups.filter(x=>x.id!==g.id);saveCustom();
+  customGroups=customGroups.filter(x=>x.id!==g.id);saveCustom();syncOp({op:"customDelete",id:g.id});
   load("hold",groupList("hold"));
 };
 async function addCodeToGroup(g,code,name,sym){
@@ -261,7 +303,7 @@ async function addCodeToGroup(g,code,name,sym){
     try{const probe={code:code,name:code};await fetchQuotes([probe]);
       if(probe.name&&probe.name!==code)nm=probe.name;}catch(e){}
   }
-  g.items.push(sym?[code,nm||code,sym]:[code,nm||code]);saveCustom();
+  g.items.push(sym?[code,nm||code,sym]:[code,nm||code]);saveCustom();syncOp({op:"customUpsert",customGroup:g});
   $("#status").textContent=code+" "+(nm||code)+" 已加入「"+g.name+"」";
   return true;
 }
@@ -272,16 +314,16 @@ $("#addStock").onclick=async()=>{
 $("#addCode").addEventListener("keydown",e=>{if(e.key==="Enter")$("#addStock").click();});
 function removeFromGroup(code){
   const g=curGroup();
-  if(g){g.items=g.items.filter(x=>x[0]!==code);saveCustom();load(g.id,g.items);return;}
+  if(g){g.items=g.items.filter(x=>x[0]!==code);saveCustom();syncOp({op:"customUpsert",customGroup:g});load(g.id,g.items);return;}
   if(isBuiltin(cur)&&(added[cur]||[]).some(x=>x[0]===code)){
-    added[cur]=added[cur].filter(x=>x[0]!==code);saveAdded();load(cur,groupList(cur));
+    added[cur]=added[cur].filter(x=>x[0]!==code);saveAdded();syncOp({op:"removeAdded",group:cur,code:code});load(cur,groupList(cur));
     $("#status").textContent=code+" 已從此分組移除";
     return;
   }
   if(isBuiltin(cur)){
     if(!hidden[cur])hidden[cur]=[];
     if(!hidden[cur].includes(code))hidden[cur].push(code);
-    saveHidden();load(cur,groupList(cur));
+    saveHidden();syncOp({op:"hide",group:cur,code:code});load(cur,groupList(cur));
     $("#status").textContent=code+" 已從此分組刪除（可按上方「復原刪除」回復）";
     return;
   }
@@ -289,7 +331,7 @@ function removeFromGroup(code){
 }
 $("#restoreBtn").onclick=()=>{
   if(!isBuiltin(cur))return;
-  delete hidden[cur];saveHidden();load(cur,groupList(cur));
+  delete hidden[cur];saveHidden();syncOp({op:"restore",group:cur});load(cur,groupList(cur));
 };
 const INDEX_SYMS={"^DJI":"GI:DJI:INDEX","^GSPC":"GI:INX:INDEX","^IXIC":"GI:IXIC:INDEX","^SOX":"GI:SOX:INDEX","^N225":"GI:NKY:INDEX","^KS11":"GI:KOSPI:INDEX"};
 async function addToCurrentGroup(){
@@ -307,12 +349,12 @@ async function addToCurrentGroup(){
     if(probe.price==null){$("#status").textContent="查無代號 "+code+"，未加入";return;}
     const item=sym?[code,probe.name,sym]:[code,probe.name];
     if(isCustom()){
-      const g=curGroup();g.items.push(item);saveCustom();
+      const g=curGroup();g.items.push(item);saveCustom();syncOp({op:"customUpsert",customGroup:g});
     }else if(isBuiltin(cur)&&(hidden[cur]||[]).includes(code)){
-      hidden[cur]=hidden[cur].filter(x=>x!==code);saveHidden();
+      hidden[cur]=hidden[cur].filter(x=>x!==code);saveHidden();syncOp({op:"unhide",group:cur,code:code});
     }else if(isBuiltin(cur)){
       if(!added[cur])added[cur]=[];
-      added[cur].push(item);saveAdded();
+      added[cur].push(item);saveAdded();syncOp({op:"add",group:cur,item:item});
     }else{$("#status").textContent="請先切換到要加入的分組";return;}
     $("#q").value="";
     await load(cur,groupList(cur));
@@ -330,6 +372,7 @@ function doSearch(){
 $("#search").onclick=doSearch;
 $("#q").addEventListener("keydown",e=>{if(e.key==="Enter")doSearch();});
 load("hold",groupList("hold"));
+initSync();
 </script>
 </body>
 </html>
