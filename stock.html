@@ -12,6 +12,8 @@ button{padding:5px 8px;border:1px solid #888;border-radius:5px;background:#fff;c
 button.on{background:#1565c0;color:#fff;border-color:#1565c0}
 input{padding:5px;font-size:9px;width:108px;border:1px solid #888;border-radius:5px}
 #status{color:#555;font-size:7.8px}
+#taiex{font-size:13px;font-weight:700;margin-left:10px;white-space:nowrap;color:#555}
+#taiex.up{color:#d32f2f}#taiex.down{color:#2e7d32}
 .wrap{overflow:auto;max-height:calc(100vh - 110px);background:#fff;border:1px solid #ddd;border-radius:10px}
 table{border-collapse:collapse;table-layout:fixed;width:1285px;font-size:14px;white-space:nowrap}
 th,td{box-sizing:border-box;padding:6px 8px;text-align:right;border-bottom:1px solid #eee;overflow:hidden}
@@ -47,6 +49,7 @@ td:nth-child(15),th:nth-child(15){width:84px;min-width:84px;max-width:84px}
   <button id="search">查詢</button>
   <button id="addToGroup">加入群組</button>
   <span id="status">載入中…</span>
+  <span id="taiex">台股大盤 —</span>
 </div>
 <div class="bar" id="customBar" style="display:none">
   <input id="addCode" placeholder="輸入代號加入此群組" inputmode="numeric">
@@ -190,6 +193,23 @@ async function fetchQuotes(list){
   const missing=list.filter(r=>!r.sym&&r.price==null);
   if(missing.length){try{await batch(missing,r=>"TWO:"+r.code+":STOCK");}catch(e){}}
 }
+async function fetchTaiex(){
+  const el=$("#taiex");
+  try{
+    const res=await fetch("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/GI:TWII:INDEX");
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    const j=await res.json();const d=(j.data||[])[0];
+    if(!d||d["6"]==null)throw new Error("無資料");
+    const idx=d["6"],prev=d["21"];
+    let chg=d["11"],pct=d["56"];
+    if(prev!=null){chg=idx-prev;pct=prev?chg/prev*100:pct;}
+    const arrow=chg>0?"▲":chg<0?"▼":"";
+    el.className=chg>0?"up":chg<0?"down":"";
+    el.textContent="台股大盤 "+idx.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})
+      +(arrow?" "+arrow:"")+" "+(chg>0?"+":"")+chg.toFixed(2)
+      +" ("+(pct>0?"+":"")+pct.toFixed(2)+"%)";
+  }catch(e){el.className="";el.textContent="台股大盤 —";}
+}
 const PROXIES=[u=>"https://api.allorigins.win/raw?url="+encodeURIComponent(u),
                u=>"https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(u)];
 async function fetchViaProxy(url){
@@ -253,7 +273,7 @@ function render(){
   tbody.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>removeFromGroup(b.dataset.del));
 }
 async function load(group,list){
-  cur=group;renderGroupButtons();
+  cur=group;renderGroupButtons();fetchTaiex();
   rows=list.map(x=>({code:x[0],name:x[1],sym:x[2]}));
   sortKey="price";sortDir=1;render();
   if(!rows.length){$("#status").textContent=isCustom()?"此群組尚無股票，請在上方輸入代號加入":"無資料";return;}
