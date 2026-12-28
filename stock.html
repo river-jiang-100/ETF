@@ -11,8 +11,10 @@ h1{font-size:12px;margin:2px 0}
 button{padding:5px 8px;border:1px solid #888;border-radius:5px;background:#fff;cursor:pointer;font-size:9px}
 button.on{background:#1565c0;color:#fff;border-color:#1565c0}
 input{padding:5px;font-size:9px;width:108px;border:1px solid #888;border-radius:5px}
-#status,#autoStatus{color:#555;font-size:7.8px}
-#taiex{font-size:13px;font-weight:700;margin-left:10px;white-space:nowrap;color:#555}
+#status,#autoStatus{color:#555;font-size:7.8px;display:inline-block}
+#status{min-width:185px}
+#autoStatus{min-width:105px}
+#taiex{font-size:13px;font-weight:700;margin-left:10px;white-space:nowrap;color:#555;display:inline-block;min-width:235px}
 #taiex.up{color:#d32f2f}#taiex.down{color:#2e7d32}
 .wrap{overflow:auto;max-height:calc(100vh - 110px);background:#fff;border:1px solid #ddd;border-radius:10px}
 table{border-collapse:collapse;table-layout:fixed;width:1285px;font-size:14px;white-space:nowrap}
@@ -176,28 +178,31 @@ function renderGroupButtons(){
 const $=s=>document.querySelector(s);
 function fmt(v){if(v==null||isNaN(v))return"—";return Math.abs(v)>1000?Math.round(v).toLocaleString("en-US"):Number(v).toFixed(2);}
 function cls(v){return v>0?"up":v<0?"down":"";}
-function symOf(r){return r.sym||("TWS:"+r.code+":STOCK");}
+function symOf(r){return r.sym||r.resolvedSym||("TWS:"+r.code+":STOCK");}
 async function fetchQuotes(list){
   async function batch(items,symFn){
     if(!items.length)return;
     const syms=items.map(symFn).join(",");
-    const res=await fetch("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/"+syms);
+    const c=new AbortController();const t=setTimeout(()=>c.abort(),8000);
+    let res;try{res=await fetch("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/"+syms+"?_="+Date.now(),{signal:c.signal});}finally{clearTimeout(t);}
     if(!res.ok)throw new Error("報價來源 HTTP "+res.status);
     const j=await res.json();const map={};
     (j.data||[]).forEach(d=>{map[d["0"]]=d;});
-    items.forEach(r=>{const d=map[symFn(r)];if(!d||d["6"]==null)return;
+    items.forEach(r=>{const d=map[symFn(r)];if(!d||d["6"]==null)return;r.resolvedSym=symFn(r);
       r.name=d["200009"]||r.name;r.price=d["6"];r.chg=d["11"];r.pct=d["56"];
       r.high=d["12"];r.low=d["13"];r.open=d["19"];r.prev=d["21"];});
   }
   await batch(list,symOf);
   // 上櫃 fallback：TWS 查不到價格的改 TWO 再查一次
-  const missing=list.filter(r=>!r.sym&&r.price==null);
-  if(missing.length){try{await batch(missing,r=>"TWO:"+r.code+":STOCK");}catch(e){}}
+  const missing=list.filter(r=>!r.sym&&!r.resolvedSym&&!r.quoteTried);
+  if(missing.length){missing.forEach(r=>r.quoteTried=true);
+    try{await batch(missing,r=>"TWO:"+r.code+":STOCK");}catch(e){}}
 }
 async function fetchTaiex(){
   const el=$("#taiex");
   try{
-    const res=await fetch("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWS:TWII:INDEX?_="+Date.now());
+    const c=new AbortController();const t=setTimeout(()=>c.abort(),8000);
+    let res;try{res=await fetch("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWS:TWII:INDEX?_="+Date.now(),{signal:c.signal});}finally{clearTimeout(t);}
     if(!res.ok)throw new Error("HTTP "+res.status);
     const j=await res.json();const d=(j.data||[])[0];
     if(!d||d["6"]==null)throw new Error("無資料");
@@ -248,6 +253,30 @@ async function fetchFundamentals(list){
   list.forEach(r=>{const d=map[r.code];if(!d)return;
     r.pe=parseFloat(d.PEratio);r.dy=parseFloat(d.DividendYield);});
 }
+let rowEls=new Map();
+function setCell(td,text,className){
+  if(td.textContent!==text)td.textContent=text;
+  if(className!=null&&td.className!==className)td.className=className;
+}
+function updateRow(r){
+  const tr=rowEls.get(r.code);if(!tr)return;
+  const tds=tr.children;
+  setCell(tds[1],r.name);
+  let arrow="";
+  if(r.price!=null&&r.ma5!=null&&r.price!==r.ma5)
+    arrow=r.price>r.ma5?'<span class="arrow up">▲</span>':'<span class="arrow down">▼</span>';
+  const priceHtml=fmt(r.price)+arrow;
+  if(tds[2].innerHTML!==priceHtml)tds[2].innerHTML=priceHtml;
+  const pc="price "+cls(r.chg);if(tds[2].className!==pc)tds[2].className=pc;
+  setCell(tds[3],r.chg==null?"—":(r.chg>0?"+":"")+fmt(r.chg),cls(r.chg));
+  setCell(tds[4],r.pct==null?"—":(r.pct>0?"+":"")+Number(r.pct).toFixed(2),cls(r.pct));
+  setCell(tds[5],fmt(r.low));setCell(tds[6],fmt(r.high));
+  setCell(tds[7],fmt(r.open));setCell(tds[8],fmt(r.prev));
+  setCell(tds[9],fmt(r.ma5));setCell(tds[10],fmt(r.yhi));setCell(tds[11],fmt(r.ylo));
+  setCell(tds[12],r.pe==null||isNaN(r.pe)?"—":r.pe.toFixed(2));
+  setCell(tds[13],r.dy==null||isNaN(r.dy)?"—":r.dy.toFixed(2));
+}
+function updateAllRows(){rows.forEach(updateRow);}
 function render(){
   const thead=$("#tbl thead"),tbody=$("#tbl tbody");
   thead.innerHTML="<tr>"+COLS0.map(c=>'<th data-k="'+c[0]+'">'+c[1]+(sortKey===c[0]?(sortDir>0?" ↑":" ↓"):"")+"</th>").join("")+"<th>操作</th></tr>";
@@ -273,6 +302,8 @@ function render(){
     "<td>"+(r.dy==null||isNaN(r.dy)?"—":r.dy.toFixed(2))+"</td>"+
     '<td><button class="opbtn" data-del="'+esc(r.code)+'">刪除</button></td></tr>';
   }).join("");
+  rowEls=new Map();
+  Array.from(tbody.children).forEach((tr,i)=>rowEls.set(sorted[i].code,tr));
   tbody.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>removeFromGroup(b.dataset.del));
 }
 async function load(group,list){
@@ -287,13 +318,27 @@ async function load(group,list){
   }catch(e){
     $("#status").textContent="股價讀取失敗："+e.message+"（請稍後按更新）";return;
   }
-  await Promise.all([fetchFundamentals(rows),
+  await Promise.all([(async()=>{await fetchFundamentals(rows);updateAllRows();})(),
     (async()=>{let i=0;const workers=Array.from({length:5},async()=>{
-      while(i<rows.length){await fetchHistory(rows[i++]);render();}});await Promise.all(workers);})()]);
-  render();
+      while(i<rows.length){const r=rows[i++];await fetchHistory(r);updateRow(r);}});await Promise.all(workers);})()]);
   $("#status").textContent="更新完成 "+new Date().toLocaleTimeString("zh-TW",{hour12:false});
 }
-$("#refresh").onclick=()=>load(cur,groupList(cur).length?groupList(cur):rows.map(r=>[r.code,r.name,r.sym]));
+$("#refresh").onclick=async()=>{
+  if(!rows.length){load(cur,groupList(cur));return;}
+  $("#status").textContent="更新股價中…";
+  const rs=await Promise.allSettled([fetchQuotes(rows),fetchTaiex()]);
+  updateAllRows();
+  $("#status").textContent=rs[0].status==="fulfilled"
+    ?"股價更新 "+new Date().toLocaleTimeString("zh-TW",{hour12:false,timeZone:"Asia/Taipei"})
+    :"股價讀取失敗："+rs[0].reason.message+"（請稍後再按更新）";
+  // 背景補抓先前缺的歷史/基本面，不擋畫面、不整表重繪
+  const miss=rows.filter(r=>cur!=="intl"&&r.ma5==null);
+  if(miss.length){let i=0;const workers=Array.from({length:5},async()=>{
+    while(i<miss.length){const r=miss[i++];await fetchHistory(r);updateRow(r);}});
+    Promise.all(workers).catch(()=>{});}
+  if(cur!=="intl"&&rows.some(r=>r.pe==null))
+    fetchFundamentals(rows).then(updateAllRows).catch(()=>{});
+};
 function createGroup(name){
   name=(name||"").trim().slice(0,30);if(!name)return null;
   if(customGroups.some(g=>g.name===name)){alert("已有同名群組");return null;}
@@ -315,7 +360,8 @@ $("#delGroup").onclick=()=>{
   const g=curGroup();if(!g)return;
   if(!confirm("確定刪除群組「"+g.name+"」？（內建庫存/觀察/金融/國際不可刪）"))return;
   customGroups=customGroups.filter(x=>x.id!==g.id);saveCustom();syncOp({op:"customDelete",id:g.id});
-  
+  load("hold",groupList("hold"));
+};
 // ===== 盤中自動更新（除假日外 09:00–13:30 每15秒）=====
 // 假日清單：行政院人事行政總處政府行政機關辦公日曆表，2026–2027年放假日（含補假；颱風停班不算）
 const HOLIDAYS=new Set([
@@ -341,18 +387,16 @@ function isTradingTime(d){
 let autoBusy=false,lastAutoRun=Date.now();
 function updateAutoStatus(){
   const el=$("#autoStatus");if(!el)return;
-  el.textContent=isTradingTime()?"自動更新中（每15秒）":"非交易時段，未自動更新";
+  const t=isTradingTime()?"自動更新中（每15秒）":"非交易時段，未自動更新";
+  if(el.textContent!==t)el.textContent=t;
 }
 async function autoRefresh(){
   if(autoBusy||document.hidden||!isTradingTime()){updateAutoStatus();return;}
   autoBusy=true;lastAutoRun=Date.now();
-  const wrap=document.querySelector(".wrap");
-  const st=wrap?wrap.scrollTop:0,sl=wrap?wrap.scrollLeft:0;
   try{
-    if(rows.length)await fetchQuotes(rows);
-    await fetchTaiex();
-    render();
-    if(wrap){wrap.scrollTop=st;wrap.scrollLeft=sl;}
+    const rs=await Promise.allSettled([rows.length?fetchQuotes(rows):Promise.resolve(),fetchTaiex()]);
+    if(rs[0].status==="rejected")throw rs[0].reason;
+    updateAllRows(); // 只改變動儲存格，不重排、不整表重繪，捲動位置自然保留
     $("#status").textContent="股價更新 "+new Date().toLocaleTimeString("zh-TW",{hour12:false,timeZone:"Asia/Taipei"});
   }catch(e){
     $("#status").textContent="自動更新失敗："+e.message+"（15秒後再試）";
@@ -367,8 +411,6 @@ document.addEventListener("visibilitychange",()=>{
 });
 updateAutoStatus();
 // ===== 盤中自動更新結束 =====
-load("hold",groupList("hold"));
-};
 async function addCodeToGroup(g,code,name,sym){
   code=code.trim().toUpperCase();
   if(!/^[0-9A-Za-z^]{4,8}$/.test(code)){$("#status").textContent="請輸入正確代號";return false;}
