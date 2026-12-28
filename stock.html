@@ -197,13 +197,15 @@ async function fetchQuotes(list){
 async function fetchTaiex(){
   const el=$("#taiex");
   try{
-    const res=await fetch("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/GI:TWII:INDEX");
+    const res=await fetch("https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWS:TWII:INDEX?_="+Date.now());
     if(!res.ok)throw new Error("HTTP "+res.status);
     const j=await res.json();const d=(j.data||[])[0];
     if(!d||d["6"]==null)throw new Error("無資料");
     const idx=d["6"],prev=d["21"];
     let chg=d["11"],pct=d["56"];
     if(prev!=null){chg=idx-prev;pct=prev?chg/prev*100:pct;}
+    // 來源凍結防呆：指數=昨收但來源漲跌非0，代表舊資料，不顯示假平盤
+    if(prev!=null&&idx===prev&&d["11"])throw new Error("指數來源未更新");
     const arrow=chg>0?"▲":chg<0?"▼":"";
     el.className=chg>0?"up":chg<0?"down":"";
     el.textContent="台股大盤 "+idx.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})
