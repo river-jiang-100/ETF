@@ -36,6 +36,9 @@ td:nth-child(n+10):nth-child(-n+14),th:nth-child(n+10):nth-child(-n+14){width:12
 td:nth-child(15),th:nth-child(15){width:84px;min-width:84px;max-width:84px}
 .price{font-size:12.54px;font-weight:700}
 .up{color:#d32f2f}.down{color:#2e7d32}
+td.limitUp{background:#d32f2f;color:#fff}
+td.limitDown{background:#2e7d32;color:#fff}
+td.limitUp .arrow,td.limitDown .arrow{color:#fff}
 .arrow{font-size:13.2px}
 .opbtn{padding:3px 8px;font-size:13px;border-radius:6px;margin-left:4px}
 .note{color:#666;font-size:13px;margin-top:10px;line-height:1.6}
@@ -62,7 +65,7 @@ td:nth-child(15),th:nth-child(15){width:84px;min-width:84px;max-width:84px}
   <button id="delGroup">刪除此群組</button>
 </div>
 <div class="wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
-<p class="note">股價右側紅▲＝股價高於5日均價、綠▼＝低於5日均價（無均價不顯示）。漲紅跌綠。點欄位標題可排序，預設股價低→高。<br>
+<p class="note">股價右側紅▲＝股價高於5日均價、綠▼＝低於5日均價（無均價不顯示）。漲紅跌綠；漲停時股價與漲跌幅%中紅底白字、跌停中綠底白字（依昨收與升降單位推算漲跌停價判定，國外成分ETF無漲跌幅限制不標示）。點欄位標題可排序，預設股價低→高。<br>
 資料來源：鉅亨網 cnyes 即時報價（股價/漲跌/本日高低/開盤/昨收）；5日均價、1年高/低、本益比、殖利率經公開代理讀取 Yahoo Finance／證交所資料，讀不到時顯示「—」。自訂群組、刪除記錄與自行加入的股票存在伺服器（Vercel），所有裝置同步看到；伺服器連不上時暫存自己瀏覽器，下次開啟自動合併上傳。任一分組（含內建庫存/觀察/金融/國際）都可輸入代號按「加入群組」加入目前分組，重新整理後仍在。「操作」欄「刪除」可把股票從目前分組移除（內建原有股票誤刪可按上方「復原刪除」回復；自行加入的股票刪除即移除該加入記錄）。盤中自動更新：星期一至五、非國定假日（依行政院人事行政總處辦公日曆，內嵌2026–2027年放假日含補假）台北時間09:00–13:30每15秒自動更新股價與台股大盤，非交易時段不自動更新。本頁為公開版，庫存分組僅列代號/名稱與公開行情，不含張數、成本或損益，僅供參考，非投資建議。</p>
 <script>
 const GROUPS={
@@ -179,6 +182,30 @@ function renderGroupButtons(){
 const $=s=>document.querySelector(s);
 function fmt(v){if(v==null||isNaN(v))return"—";return Math.abs(v)>1000?Math.round(v).toLocaleString("en-US"):Number(v).toFixed(2);}
 function cls(v){return v>0?"up":v<0?"down":"";}
+// 漲跌停判定：cnyes 無漲停價欄位，依昨收(參考價)推算漲停/跌停價，
+// 依股票/ETF升降單位取價（漲停往下取、跌停往上取，不超過10%）。
+// 國外成分ETF（海外股票/債券/商品）無漲跌幅限制，不判定；興櫃、國際指數同。
+const NO_LIMIT_CODES=new Set(["5863","00712","009829","009817","00981B","00984D","009826","00981D","009801","00902","00951","00937B","00984B","00857B","00887","00885","00652","00960","00635U","009827"]);
+function tickSize(code,p){
+  if(/^00/.test(code))return p<50?0.01:0.05; // ETF
+  return p<10?0.01:p<50?0.05:p<100?0.1:p<500?0.5:p<1000?1:5; // 一般股票
+}
+function limitState(r){
+  if(r.price==null||r.prev==null||!(r.prev>0))return"";
+  if(r.sym&&r.sym.indexOf("GI:")===0)return""; // 國際指數
+  if(NO_LIMIT_CODES.has(r.code))return"";
+  if(/^00/.test(r.code)&&/海外|全球|世界|美國|日本|韓國|中國|越南|印度|債|黃金|不動產|KOSPI/.test(r.name||""))return"";
+  const rate=(r.code==="00685L"||/正2/.test(r.name||""))?0.20:0.10; // 國內槓桿正2為20%
+  const upRaw=r.prev*(1+rate),dnRaw=r.prev*(1-rate);
+  let up=Math.floor(upRaw/tickSize(r.code,upRaw)+1e-9)*tickSize(r.code,upRaw);
+  let dn=Math.ceil(dnRaw/tickSize(r.code,dnRaw)-1e-9)*tickSize(r.code,dnRaw);
+  if(up<=r.prev)up=r.prev+tickSize(r.code,r.prev);
+  if(dn>=r.prev)dn=Math.max(0.01,r.prev-tickSize(r.code,r.prev));
+  up=Math.round(up*100)/100;dn=Math.round(dn*100)/100;
+  if(r.price>=up-1e-9)return"limitUp";
+  if(r.price<=dn+1e-9)return"limitDown";
+  return"";
+}
 function symOf(r){return r.sym||r.resolvedSym||("TWS:"+r.code+":STOCK");}
 async function fetchQuotes(list){
   async function batch(items,symFn){
@@ -268,9 +295,10 @@ function updateRow(r){
     arrow=r.price>r.ma5?'<span class="arrow up">▲</span>':'<span class="arrow down">▼</span>';
   const priceHtml=fmt(r.price)+arrow;
   if(tds[2].innerHTML!==priceHtml)tds[2].innerHTML=priceHtml;
-  const pc="price "+cls(r.chg);if(tds[2].className!==pc)tds[2].className=pc;
+  const lim=limitState(r);
+  const pc="price "+cls(r.chg)+(lim?" "+lim:"");if(tds[2].className!==pc)tds[2].className=pc;
   setCell(tds[3],r.chg==null?"—":(r.chg>0?"+":"")+fmt(r.chg),cls(r.chg));
-  setCell(tds[4],r.pct==null?"—":(r.pct>0?"+":"")+Number(r.pct).toFixed(2),cls(r.pct));
+  setCell(tds[4],r.pct==null?"—":(r.pct>0?"+":"")+Number(r.pct).toFixed(2),cls(r.pct)+(lim?" "+lim:""));
   setCell(tds[5],fmt(r.low));setCell(tds[6],fmt(r.high));
   setCell(tds[7],fmt(r.open));setCell(tds[8],fmt(r.prev));
   setCell(tds[9],fmt(r.ma5));setCell(tds[10],fmt(r.yhi));setCell(tds[11],fmt(r.ylo));
@@ -293,10 +321,11 @@ function render(){
     let arrow="";
     if(r.price!=null&&r.ma5!=null&&r.price!==r.ma5)
       arrow=r.price>r.ma5?'<span class="arrow up">▲</span>':'<span class="arrow down">▼</span>';
+    const lim=limitState(r);
     return "<tr><td>"+r.code+"</td><td>"+r.name+"</td>"+
-    '<td class="price '+cls(r.chg)+'">'+fmt(r.price)+arrow+"</td>"+
+    '<td class="price '+cls(r.chg)+(lim?" "+lim:"")+'">'+fmt(r.price)+arrow+"</td>"+
     '<td class="'+cls(r.chg)+'">'+(r.chg==null?"—":(r.chg>0?"+":"")+fmt(r.chg))+"</td>"+
-    '<td class="'+cls(r.pct)+'">'+(r.pct==null?"—":(r.pct>0?"+":"")+Number(r.pct).toFixed(2))+"</td>"+
+    '<td class="'+cls(r.pct)+(lim?" "+lim:"")+'">'+(r.pct==null?"—":(r.pct>0?"+":"")+Number(r.pct).toFixed(2))+"</td>"+
     "<td>"+fmt(r.low)+"</td><td>"+fmt(r.high)+"</td><td>"+fmt(r.open)+"</td><td>"+fmt(r.prev)+"</td>"+
     "<td>"+fmt(r.ma5)+"</td><td>"+fmt(r.yhi)+"</td><td>"+fmt(r.ylo)+"</td>"+
     "<td>"+(r.pe==null||isNaN(r.pe)?"—":r.pe.toFixed(2))+"</td>"+
