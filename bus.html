@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>峴港等公車（網頁版）</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:#f6f7f9;color:#222}
+header{padding:10px 12px 4px}
+h1{font-size:20px;margin:0 0 2px}
+.sub{font-size:13px;color:#555}
+.bar{padding:8px 12px}
+.routes{display:flex;flex-wrap:wrap;gap:6px}
+.routes button{border:1px solid #bbb;background:#fff;border-radius:10px;padding:8px 10px;font-size:15px;cursor:pointer}
+.routes button.big{font-size:18px;font-weight:700;padding:10px 18px}
+.routes button.on{background:#1565c0;color:#fff;border-color:#1565c0}
+.routes button .cnt{font-size:12px;opacity:.85}
+.dirs{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.dirs button{flex:1;min-width:140px;border:1px solid #bbb;background:#fff;border-radius:10px;padding:9px 8px;font-size:15px;cursor:pointer}
+.dirs button.on{background:#ef6c00;color:#fff;border-color:#ef6c00;font-weight:700}
+#status{font-size:13px;color:#444;margin-top:8px;line-height:1.5}
+#map{height:72vh;min-height:480px;width:100%;z-index:0}
+.tools{display:flex;gap:6px;padding:8px 12px;flex-wrap:wrap}
+.tools button{border:1px solid #bbb;background:#fff;border-radius:10px;padding:9px 14px;font-size:15px;cursor:pointer}
+#locInfo{font-size:14px;padding:0 12px 4px;color:#333;line-height:1.6}
+#stopPanel{margin:8px 12px;background:#fff;border:1px solid #ddd;border-radius:12px;padding:12px;display:none}
+#stopPanel h2{font-size:17px;margin:0 0 2px}
+#stopPanel .vi{color:#666;font-size:14px}
+#stopPanel ul{margin:8px 0 0;padding-left:20px;line-height:1.7;font-size:15px}
+#stopList{margin:8px 12px 20px;background:#fff;border:1px solid #ddd;border-radius:12px;overflow:hidden}
+#stopList h2{font-size:16px;margin:0;padding:10px 12px;background:#eef3f8}
+.stop{display:flex;gap:10px;padding:9px 12px;border-top:1px solid #eee;cursor:pointer;align-items:flex-start}
+.stop:active{background:#f0f6ff}
+.stop.sel{background:#fff3e0}
+.stop .no{flex:0 0 28px;height:28px;border-radius:50%;background:#1565c0;color:#fff;text-align:center;line-height:28px;font-size:14px;font-weight:700}
+.stop .zh{font-size:16px;font-weight:600;word-break:break-word}
+.stop .vi{font-size:13px;color:#666;word-break:break-word}
+.stop .dist{margin-left:auto;font-size:13px;color:#888;white-space:nowrap}
+.note{font-size:13px;color:#666;padding:0 12px 24px;line-height:1.7}
+.pin{background:#1565c0;color:#fff;border-radius:50%;text-align:center;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.buspin{background:#ef6c00;color:#fff;border-radius:8px;text-align:center;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);font-size:12px;line-height:20px}
+.hotelpin{background:#6a1b9a;color:#fff;border-radius:8px;text-align:center;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);font-size:12px;line-height:20px;padding:0 4px;white-space:nowrap}
+.bluedot{background:#1e88e5;border:3px solid #fff;border-radius:50%;box-shadow:0 0 6px rgba(30,136,229,.9)}
+</style>
+</head>
+<body>
+<header>
+<h1>峴港等公車</h1>
+<div class="sub">DanaBus 官方即時位置・中越文站名・每 30 秒自動刷新</div>
+</header>
+<div class="bar">
+<div class="routes" id="routes">載入路線中…</div>
+<div class="dirs">
+<button id="dirStart">去程</button>
+<button id="dirReturn">回程</button>
+</div>
+<div id="status">載入中…</div>
+</div>
+<div id="map"></div>
+<div class="tools">
+<button id="btnLocate">◎ 置中我的位置</button>
+<button id="btnRefresh">↻ 重新整理</button>
+</div>
+<div id="locInfo"></div>
+<div id="stopPanel"></div>
+<div id="stopList"><h2>站名（中／越）</h2><div id="stops"></div></div>
+<div class="note" id="note">
+資料來源：DanaBus 官方 API（ecobus.danang.gov.vn）。GPS 約每 10 分鐘更新一批，車輛位置以定位時間為準。<br>
+02 路官方站表只列峴港段至越韓大學；往會安終點為 Hai Bà Trưng 停車場（會安）。<br>
+定位只在你的裝置上顯示，不儲存、不上傳。
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+const API="https://ecobus.danang.gov.vn/api/api/";
+const HOTELS=[
+ {name:"Mangata Hotel（峴港）",lat:16.078748,lng:108.245706},
+ {name:"Southern Hotel（會安）",lat:15.877207,lng:108.322457}
+];
+const EXACT={
+"Công viên Biển Đông":"東海公園","Chợ Hàn":"韓市場","Chợ Cồn":"昆市場","Chợ Đống Đa":"棟多市場",
+"Cầu Rồng":"龍橋","Cầu Sông Hàn":"韓江橋","Cầu Trần Thị Lý":"陳氏里橋","Cầu Nguyễn Tri Phương":"阮知方橋",
+"Cầu Tiên Sơn":"仙山橋","Cầu Cẩm Lệ":"錦麗橋","Cầu Thuận Phước":"順福橋","Cầu Hòa Xuân":"和春橋",
+"Sân bay Quốc tế Đà Nẵng":"峴港國際機場","Sân bay Đà Nẵng":"峴港機場","Sân bay":"機場",
+"Bến xe Trung tâm":"中央車站","Bến xe TT":"中央車站","Bến xe":"車站",
+"Đại học Việt Hàn":"越韓大學","Trường Đại học Việt Hàn":"越韓大學",
+"Bà Nà Hills":"巴拿山","Bà Nà":"巴拿山","Hội An":"會安","Cửa Đại":"大門（會安）",
+"Chung cư Hoà Hiệp Nam":"和協南公寓","Chung cư Hòa Hiệp Nam":"和協南公寓",
+"TTHC TPĐN":"峴港市行政中心","Trung tâm Hành chính":"行政中心",
+"Bệnh viện Phụ sản - Nhi":"婦產兒童醫院","Bệnh viện Phụ Sản Nhi":"婦產兒童醫院",
+"Bệnh viện Đa khoa Đà Nẵng":"峴港綜合醫院","Bệnh viện C Đà Nẵng":"峴港C醫院",
+"Nhà thờ Con Gà":"粉紅教堂（公雞教堂）","Nhà thờ Chính Tòa":"主教座堂（粉紅教堂）",
+"Bãi biển Mỹ Khê":"美溪海灘","Biển Mỹ Khê":"美溪海灘","Ngũ Hành Sơn":"五行山",
+"Sơn Trà":"山茶半島","Hải Châu":"海洲","Thanh Khê":"清溪","Liên Chiểu":"蓮沼","Cẩm Lệ":"錦麗","Hòa Vang":"和榮",
+"Xuân Diệu":"春耀","Phạm Hùng":"范雄","Trần Phú":"陳富","Lê Duẩn":"黎筍","Nguyễn Văn Linh":"阮文靈",
+"Võ Nguyên Giáp":"武元甲","Phạm Văn Đồng":"范文同","Ngô Quyền":"吳權","Điện Biên Phủ":"奠邊府",
+"Lê Văn Hiến":"黎文獻","Trường Sa":"長沙","Hoàng Sa":"黃沙","Tôn Đức Thắng":"孫德勝",
+"Nguyễn Tất Thành":"阮必成","Hùng Vương":"雄王","Lý Thường Kiệt":"李常傑","Quang Trung":"光中",
+"Hai Bà Trưng":"二婆徵","Đào Duy Từ":"陶維慈","Bạch Đằng":"白藤","Đống Đa":"棟多"
+};
+const KEYWORDS=[
+["Bệnh viện Phụ sản - Nhi","婦產兒童醫院"],["Trường Đại học","大學"],["Đại học","大學"],["Cao đẳng","大專"],
+["Bệnh viện","醫院"],["Trung tâm Hành chính","行政中心"],["Khu công nghiệp","工業區"],["Khu du lịch","旅遊區"],
+["Bãi biển","海灘"],["Công viên","公園"],["Bến xe","車站"],["Sân bay","機場"],["Nhà thờ","教堂"],["Chùa","寺"],
+["Siêu thị","超市"],["Khách sạn","飯店"],["Chung cư","公寓"],["Trường","學校"],["Chợ","市場"],["Cầu","橋"],
+["Ngã ba","三岔路口"],["Ngã tư","十字路口"],["Vòng xoay","圓環"],["Đối diện","對面"],["Trước cổng","大門前"],
+["Cổng","門"],["Đường","路"],["Phố","街"],["Trung tâm","中心"],["Thành phố","市"],["Phường","坊"],["Quận","郡"],
+["Huyện","縣"],["Xã","社"],["Thôn","村"],["Biển","海"],["Núi","山"],["Sông","江"],["Hồ","湖"],["Đảo","島"],
+["Cảng","港"],["Ga","火車站"],["UBND","人民委員會"],["Công an","公安"],["Số","號"],["Gần","近"],["Bên","旁"]
+];
+function zhName(vi){
+ if(!vi) return "";
+ let s=String(vi).trim();
+ if(EXACT[s]) return EXACT[s];
+ const lower=s.toLowerCase();
+ for(const k in EXACT){ if(lower===k.toLowerCase()) return EXACT[k]; }
+ for(const k in EXACT){
+  const idx=s.toLowerCase().indexOf(k.toLowerCase());
+  if(idx>=0) s=s.slice(0,idx)+EXACT[k]+s.slice(idx+k.length);
+ }
+ for(const [k,v] of KEYWORDS){
+  let idx=s.toLowerCase().indexOf(k.toLowerCase());
+  while(idx>=0){
+   s=s.slice(0,idx)+v+s.slice(idx+k.length);
+   idx=s.toLowerCase().indexOf(k.toLowerCase(),idx+v.length);
+  }
+ }
+ return s;
+}
+const decodePayload=v=>{
+ if(typeof v!=="string") return v;
+ try{return JSON.parse([...v].map((c,i)=>String.fromCharCode(c.charCodeAt(0)^"ty123".charCodeAt(i%5))).join(""));}catch(e){return v;}
+};
+async function getJSON(url){
+ const r=await fetch(url);
+ if(!r.ok) throw new Error("HTTP "+r.status);
+ return r.json();
+}
+function decodePolyline(str){
+ const pts=[];let i=0,lat=0,lng=0;
+ while(i<str.length){
+  let b,shift=0,result=0;
+  do{b=str.charCodeAt(i++)-63;result|=(b&0x1f)<<shift;shift+=5;}while(b>=0x20);
+  lat+= (result&1)? ~(result>>1):(result>>1);
+  shift=0;result=0;
+  do{b=str.charCodeAt(i++)-63;result|=(b&0x1f)<<shift;shift+=5;}while(b>=0x20);
+  lng+= (result&1)? ~(result>>1):(result>>1);
+  pts.push([lat/1e5,lng/1e5]);
+ }
+ return pts;
+}
+function distM(a,b,c,d){
+ const R=6371000,t=x=>x*Math.PI/180;
+ const h=Math.sin(t(c-a)/2)**2+Math.cos(t(a))*Math.cos(t(c))*Math.sin(t(d-b)/2)**2;
+ return 2*R*Math.asin(Math.sqrt(h));
+}
+const fmtDist=m=>m<1000?Math.round(m)+" 公尺":(m/1000).toFixed(1)+" 公里";
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const map=L.map("map").setView([16.07,108.22],13);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+HOTELS.forEach(h=>{
+ L.marker([h.lat,h.lng],{icon:L.divIcon({className:"",html:'<div class="hotelpin">🏨 '+esc(h.name)+"</div>",iconSize:null})})
+  .addTo(map).bindPopup(esc(h.name));
+});
+let routeLayer=L.layerGroup().addTo(map);
+let stopLayer=L.layerGroup().addTo(map);
+let busLayer=L.layerGroup().addTo(map);
+let meLayer=L.layerGroup().addTo(map);
+
+let routes=[],vehicles=[],detailCache={};
+let curCode="05",curDir="return",curDetail=null,curStops=[],selectedStop=null;
+let myPos=null,followMe=false,watchId=null;
+
+function routeByCode(code){return routes.find(r=>r.code===code);}
+function vehiclesOf(code){return vehicles.filter(v=>String(v.route_code).trim().replace(/\.$/,"")===code);}
+function renderRouteButtons(){
+ const el=document.getElementById("routes");el.innerHTML="";
+ routes.forEach(r=>{
+  const n=vehiclesOf(r.code).length;
+  const b=document.createElement("button");
+  b.className=(r.code==="02"||r.code==="05"?"big ":"")+(r.code===curCode?"on":"");
+  b.innerHTML=esc(r.code)+' 路 <span class="cnt">'+(n?n+" 輛":"目前無車")+"</span>";
+  b.title=r.name||"";
+  b.onclick=()=>selectRoute(r.code);
+  el.appendChild(b);
+ });
+}
+function dirEndpoints(){
+ if(!curStops.length) return "";
+ return zhName(curStops[0].busstop_name)+" → "+zhName(curStops[curStops.length-1].busstop_name);
+}
+function renderDirs(){
+ const r=routeByCode(curCode);
+ document.getElementById("dirStart").textContent="去程"+(curDir==="start"&&curStops.length?"："+dirEndpoints():"");
+ document.getElementById("dirReturn").textContent="回程"+(curDir==="return"&&curStops.length?"："+dirEndpoints():"");
+ document.getElementById("dirStart").className=curDir==="start"?"on":"";
+ document.getElementById("dirReturn").className=curDir==="return"?"on":"";
+}
+document.getElementById("dirStart").onclick=()=>setDir("start");
+document.getElementById("dirReturn").onclick=()=>setDir("return");
+function setDir(d){curDir=d;selectedStop=null;applyDetail();}
+
+async function selectRoute(code){
+ curCode=code;
+ curDir=(code==="05")?"return":"start";
+ selectedStop=null;
+ renderRouteButtons();
+ await loadDetail();
+}
+async function loadDetail(){
+ const r=routeByCode(curCode);if(!r)return;
+ setStatus("載入 "+curCode+" 路站點中…");
+ try{
+  if(!detailCache[r.id]){
+   const j=await getJSON(API+"Route/GetRouteDetail?id="+encodeURIComponent(r.id));
+   detailCache[r.id]=decodePayload(j.data);
+  }
+  curDetail=detailCache[r.id];
+  applyDetail();
+ }catch(e){setStatus("站點載入失敗，請按重新整理再試。");}
+}
+function applyDetail(){
+ if(!curDetail)return;
+ const list=(curDir==="start"?curDetail.list_busstop_start:curDetail.list_busstop_return)||[];
+ curStops=[...list].sort((a,b)=>(a.order_busstop||0)-(b.order_busstop||0));
+ renderDirs();drawRoute();drawStops();drawBuses();renderStopList();renderStopPanel();updateStatus();
+}
+function drawRoute(){
+ routeLayer.clearLayers();
+ const r=routeByCode(curCode);if(!r||!r.decodeString)return;
+ try{
+  const dec=JSON.parse(r.decodeString);
+  const enc=curDir==="start"?dec.DecodeStart:dec.DecodeReturn;
+  if(enc){
+   const pts=decodePolyline(enc);
+   if(pts.length){
+    L.polyline(pts,{color:"#1565c0",weight:5,opacity:.85}).addTo(routeLayer);
+    if(!followMe) map.fitBounds(L.latLngBounds(pts),{padding:[30,30]});
+    return;
+   }
+  }
+ }catch(e){}
+ if(curStops.length){
+  const pts=curStops.map(s=>[s.latitude,s.longitude]);
+  L.polyline(pts,{color:"#1565c0",weight:5,opacity:.85}).addTo(routeLayer);
+  if(!followMe) map.fitBounds(L.latLngBounds(pts),{padding:[30,30]});
+ }
+}
+function drawStops(){
+ stopLayer.clearLayers();
+ curStops.forEach((s,i)=>{
+  const m=L.marker([s.latitude,s.longitude],{icon:L.divIcon({className:"",html:'<div class="pin" style="width:24px;height:24px;line-height:20px;font-size:12px">'+(i+1)+"</div>",iconSize:[24,24],iconAnchor:[12,12]})});
+  m.addTo(stopLayer).bindPopup("<b>"+esc(zhName(s.busstop_name))+"</b><br>"+esc(s.busstop_name));
+  m.on("click",()=>selectStop(i,false));
+ });
+}
+function drawBuses(){
+ busLayer.clearLayers();
+ vehiclesOf(curCode).forEach(v=>{
+  if(!v.location)return;
+  const t=v.tracking_time?new Date(v.tracking_time):null;
+  const m=L.marker([v.location.Latitude,v.location.Longitude],{icon:L.divIcon({className:"",html:'<div class="buspin">🚌 '+esc(curCode)+"</div>",iconSize:null})});
+  m.addTo(busLayer).bindPopup(
+   "<b>"+esc(curCode)+" 路 "+esc(v.licensePlate||"")+"</b><br>速度："+esc(v.speed||"—")+
+   "<br>方向："+(v.outward===1?"去程":v.outward===0?"回程":"—")+
+   "<br>GPS 時間："+(t?t.toLocaleTimeString("zh-TW",{hour12:false}):"—"));
+ });
+}
+function renderStopList(){
+ const el=document.getElementById("stops");el.innerHTML="";
+ curStops.forEach((s,i)=>{
+  const d=document.createElement("div");
+  d.className="stop"+(selectedStop===i?" sel":"");
+  let dist="";
+  if(myPos) dist='<div class="dist">'+fmtDist(distM(myPos.lat,myPos.lng,s.latitude,s.longitude))+"</div>";
+  d.innerHTML='<div class="no">'+(i+1)+'</div><div><div class="zh">'+esc(zhName(s.busstop_name))+'</div><div class="vi">'+esc(s.busstop_name)+"</div></div>"+dist;
+  d.onclick=()=>selectStop(i,true);
+  el.appendChild(d);
+ });
+}
+function selectStop(i,pan){
+ selectedStop=i;
+ const s=curStops[i];
+ if(pan&&s) map.setView([s.latitude,s.longitude],Math.max(map.getZoom(),15));
+ renderStopList();renderStopPanel();
+ document.getElementById("stopPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+function renderStopPanel(){
+ const p=document.getElementById("stopPanel");
+ if(selectedStop==null||!curStops[selectedStop]){p.style.display="none";return;}
+ const s=curStops[selectedStop];
+ const near=vehiclesOf(curCode).filter(v=>v.location)
+  .map(v=>({v,d:distM(s.latitude,s.longitude,v.location.Latitude,v.location.Longitude)}))
+  .sort((a,b)=>a.d-b.d).slice(0,5);
+ let html="<h2>"+(selectedStop+1)+". "+esc(zhName(s.busstop_name))+'</h2><div class="vi">'+esc(s.busstop_name)+"</div>";
+ if(myPos) html+='<div>離你直線距離：'+fmtDist(distM(myPos.lat,myPos.lng,s.latitude,s.longitude))+"</div>";
+ if(!near.length) html+="<div>目前此路線無即時車輛（目前無車）。</div>";
+ else{
+  html+="<div>最近車輛（直線距離）：</div><ul>";
+  near.forEach(({v,d})=>{
+   const t=v.tracking_time?new Date(v.tracking_time):null;
+   html+="<li>🚌 "+esc(v.licensePlate||"")+"・"+fmtDist(d)+"・速度 "+esc(v.speed||"—")+
+    "・"+(v.outward===1?"去程":v.outward===0?"回程":"方向—")+
+    "・GPS "+(t?t.toLocaleTimeString("zh-TW",{hour12:false}):"—")+"</li>";
+  });
+  html+="</ul>";
+ }
+ p.innerHTML=html;p.style.display="block";
+}
+function setStatus(t){document.getElementById("status").textContent=t;}
+function updateStatus(){
+ const r=routeByCode(curCode);
+ const n=vehiclesOf(curCode).length;
+ const times=vehicles.map(v=>v.tracking_time).filter(Boolean).sort();
+ const gps=times.length?new Date(times[times.length-1]).toLocaleTimeString("zh-TW",{hour12:false}):"—";
+ const now=new Date().toLocaleTimeString("zh-TW",{hour12:false});
+ setStatus(curCode+" 路"+(r&&r.name?"（"+zhName(r.name)+"）":"")+"・"+(curDir==="start"?"去程":"回程")+
+  "・即時車輛 "+(n?n+" 輛":"目前無車")+"・GPS 定位時間 "+gps+"・頁面更新 "+now+"（每30秒）");
+}
+async function loadGPS(){
+ if(!routes.length)return;
+ const ids=routes.map(r=>r.id).join(",");
+ const j=await getJSON(API+"GPSDevices/GetBusLocationByRouteId?lstrouteid="+encodeURIComponent(ids));
+ vehicles=decodePayload(j.listbus)||[];
+ renderRouteButtons();drawBuses();renderStopPanel();updateStatus();
+}
+async function refreshAll(){
+ try{await loadGPS();}catch(e){setStatus("即時位置更新失敗，30 秒後自動再試。");}
+}
+document.getElementById("btnRefresh").onclick=async()=>{
+ await refreshAll();
+ if(curDetail) applyDetail();
+};
+function drawMe(){
+ meLayer.clearLayers();
+ if(!myPos)return;
+ L.circle([myPos.lat,myPos.lng],{radius:myPos.acc||30,color:"#1e88e5",weight:1,fillOpacity:.15}).addTo(meLayer);
+ L.marker([myPos.lat,myPos.lng],{icon:L.divIcon({className:"",html:'<div class="bluedot" style="width:18px;height:18px"></div>',iconSize:[18,18],iconAnchor:[9,9]})})
+  .addTo(meLayer).bindPopup("我的位置");
+ if(curStops.length){
+  let best=-1,bd=1e18;
+  curStops.forEach((s,i)=>{const d=distM(myPos.lat,myPos.lng,s.latitude,s.longitude);if(d<bd){bd=d;best=i;}});
+  document.getElementById("locInfo").innerHTML="📍 最近站牌：<b>"+esc(zhName(curStops[best].busstop_name))+"</b>（"+esc(curStops[best].busstop_name)+"）・直線 "+fmtDist(bd)+
+   ' <button id="btnNearest" style="border:1px solid #bbb;background:#fff;border-radius:8px;padding:4px 10px">選這一站</button>';
+  document.getElementById("btnNearest").onclick=()=>selectStop(best,true);
+ }
+ renderStopList();
+}
+function startLocate(center){
+ if(!navigator.geolocation){
+  document.getElementById("locInfo").textContent="此瀏覽器不支援定位。";return;
+ }
+ if(center) followMe=true;
+ if(watchId!=null){if(myPos&&center)map.setView([myPos.lat,myPos.lng],Math.max(map.getZoom(),15));return;}
+ watchId=navigator.geolocation.watchPosition(pos=>{
+  myPos={lat:pos.coords.latitude,lng:pos.coords.longitude,acc:pos.coords.accuracy};
+  drawMe();
+  if(followMe){map.setView([myPos.lat,myPos.lng],Math.max(map.getZoom(),15));followMe=false;}
+ },err=>{
+  document.getElementById("locInfo").textContent="定位未授權：請在手機或瀏覽器設定允許此頁使用位置，再按「置中我的位置」。";
+  watchId=null;
+ },{enableHighAccuracy:true,maximumAge:10000,timeout:15000});
+}
+document.getElementById("btnLocate").onclick=()=>startLocate(true);
+map.on("dragstart",()=>{followMe=false;});
+
+(async function init(){
+ try{
+  const j=await getJSON(API+"Route/list-route");
+  let list=decodePayload(j.result)||[];
+  list=list.filter(r=>String(r.isActive).toLowerCase()==="true"||r.isActive===true);
+  list.forEach(r=>r.code=String(r.code).trim().replace(/\.$/,""));
+  const order={"02":0,"05":1};
+  list.sort((a,b)=>{
+   const oa=order[a.code]!==undefined?order[a.code]:99,ob=order[b.code]!==undefined?order[b.code]:99;
+   if(oa!==ob)return oa-ob;
+   return parseInt(a.code,10)-parseInt(b.code,10);
+  });
+  routes=list;
+  renderRouteButtons();
+  await loadGPS().catch(()=>{});
+  await selectRoute("05");
+  if(navigator.permissions&&navigator.permissions.query){
+   navigator.permissions.query({name:"geolocation"}).then(p=>{if(p.state==="granted")startLocate(false);}).catch(()=>{});
+  }
+  setInterval(refreshAll,30000);
+ }catch(e){
+  setStatus("路線載入失敗，請檢查網路後重新整理。");
+  document.getElementById("routes").textContent="";
+ }
+})();
+</script>
+</body>
+</html>
