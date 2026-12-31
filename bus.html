@@ -68,7 +68,7 @@ h1{font-size:20px;margin:0 0 2px}
 <div id="stopList"><h2>站名（中／越）</h2><div id="stops"></div></div>
 <div class="note" id="note">
 資料來源：DanaBus 官方 API（ecobus.danang.gov.vn）。GPS 約每 10 分鐘更新一批，車輛位置以定位時間為準。<br>
-02 路官方站表只列峴港段至越韓大學；往會安終點為 Hai Bà Trưng 停車場（會安）。<br>
+02 路官方站表只列峴港段至越韓大學；地圖橘色虛線為補上的會安段（示意路線），終點 Hai Bà Trưng 停車場（會安），下車後到 Southern Hotel 約 1.2 公里。<br>
 定位只在你的裝置上顯示，不儲存、不上傳。
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -222,10 +222,17 @@ async function loadDetail(){
   applyDetail();
  }catch(e){setStatus("站點載入失敗，請按重新整理再試。");}
 }
+const EXTRA02=[
+ {busstop_name:"Hội An – Bãi đỗ xe Hai Bà Trưng（會安終點）",latitude:15.8805,longitude:108.3255,extra:true}
+];
 function applyDetail(){
  if(!curDetail)return;
  const list=(curDir==="start"?curDetail.list_busstop_start:curDetail.list_busstop_return)||[];
  curStops=[...list].sort((a,b)=>(a.order_busstop||0)-(b.order_busstop||0));
+ if(curCode==="02"){
+  if(curDir==="start") curStops=[...curStops,...EXTRA02];
+  else curStops=[...EXTRA02,...curStops];
+ }
  renderDirs();drawRoute();drawStops();drawBuses();renderStopList();renderStopPanel();updateStatus();
 }
 function drawRoute(){
@@ -238,7 +245,16 @@ function drawRoute(){
    const pts=decodePolyline(enc);
    if(pts.length){
     L.polyline(pts,{color:"#1565c0",weight:5,opacity:.85}).addTo(routeLayer);
-    if(!followMe) map.fitBounds(L.latLngBounds(pts),{padding:[30,30]});
+    let all=pts;
+    if(curCode==="02"){
+     const term=[EXTRA02[0].latitude,EXTRA02[0].longitude];
+     const via=[[15.945,108.263],[15.915,108.278],[15.892,108.300],[15.882,108.315]];
+     const ext=curDir==="start"?[pts[pts.length-1],...via,term]:[term,...[...via].reverse(),pts[0]];
+     L.polyline(ext,{color:"#ef6c00",weight:5,opacity:.9,dashArray:"8 8"}).addTo(routeLayer)
+      .bindPopup("會安段（官方站表未列，示意路線）→ Hai Bà Trưng 停車場終點");
+     all=[...pts,...ext];
+    }
+    if(!followMe) map.fitBounds(L.latLngBounds(all),{padding:[30,30]});
     return;
    }
   }
